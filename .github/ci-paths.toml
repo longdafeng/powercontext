@@ -196,7 +196,8 @@ release_schema = [
   ".github/actions/setup-upgrade-oceanbase/**",
 ]
 seekdb_lock = [
-  "scripts/probe_seekdb_migration_lock.py", ".github/workflows/seekdb-lock-probe.yml",
+  "scripts/probe_seekdb_migration_lock.py", "scripts/capture_seekdb_recovery_fixture.py",
+  ".github/workflows/seekdb-lock-probe.yml",
   ".github/workflows/seekdb-lock-observation.yml", "tests/seekdb_support.py",
   "tests/test_seekdb_migration_probe.py", "tests/e2e/test_seekdb_restart_recovery.py",
   "tests/builtin/persistence/test_mysql_migration_runner.py",

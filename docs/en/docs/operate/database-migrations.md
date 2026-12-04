@@ -629,8 +629,9 @@ the additional explicit DBA declaration; PC never invents it when showing the pl
 
 ## Native SeekDB restart and recovery acceptance
 
-The embedded engine must use `pylibseekdb>=1.4.0.post2,<2`. The native transaction recovery fix is supplied by
-that dependency. The migration checks retain `SHOW TRIGGERS` and release the last client between operations.
+The embedded engine must use `pylibseekdb>=1.4.1.post2,<2`. That binding carries the native transaction recovery
+fix and writes the 1.4.1 storage layout. The migration checks retain `SHOW TRIGGERS` and release the last client
+between operations.
 Run the following from the repository root, separately under Python 3.11 and Python 3.14:
 
 ```bash
@@ -655,13 +656,20 @@ observation workflow is diagnostic; its longer deadline does not replace the ord
 Both explicit restart gates run on Linux and observe kernel process-exit notifications before each reopen;
 neither uses a fixed startup delay. The tests prefer Python's `os.pidfd_open`, then the optional libc wrapper.
 When both are absent, they use the Linux syscall on the locked wheels' 64-bit x86_64 and aarch64 architectures.
-Kernel errors and exit timeouts still fail acceptance. For recovery acceptance, first reproduce the stall with an isolated
-`1.4.0.post1` environment and `--scenario restart-recovery --keep-failed-storage`.
-Stop its engine before freezing the failed `tmp/pc-*/seekdb`
-directory. Keep the original immutable. This scenario creates synthetic data in the `powercontext` database, including
-the `preserved` content and `Keep` tag expected by the fixture test. A healthy database or a fixture with different
-schema or sentinels cannot establish recovery of this defect. Compare the old and fixed engines on separate copies of
-the same frozen fault fixture:
+Kernel errors and exit timeouts still fail acceptance. For recovery acceptance, freeze a fault fixture with the
+installed engine. `pylibseekdb` 1.4.1 writes a different on-disk layout than 1.4.0 and refuses to open a directory
+written by the other format, so a fixture frozen from an older engine cannot be reused; the profile reports the
+required logical export/import instead. Capture a new immutable fixture, which commits the `preserved` content and
+`Keep` tag the fixture test expects in the `powercontext` database and then kills the running native process:
+
+```bash
+uv run --locked --extra seekdb python scripts/capture_seekdb_recovery_fixture.py \
+  --output /absolute/path/to/frozen/seekdb
+```
+
+The captured directory reproduces an abrupt native process loss; it does not reproduce the historical
+`1.4.0.post1` transaction stall. Keep the original immutable, and compare engines on separate copies of the same
+frozen fault fixture:
 
 ```bash
 uv run --locked --extra seekdb python scripts/probe_seekdb_migration_lock.py \
@@ -670,8 +678,8 @@ uv run --locked --extra seekdb python scripts/probe_seekdb_migration_lock.py \
 ```
 
 The fixture gate opens only a disposable copy, creates and commits the baseline revision, verifies the original data,
-reopens to verify it and commit a new write, then reopens once more to read that write. Preserve the fixture and the
-old-engine failure evidence locally; CI uploads diagnostic files, not physical databases. Do not infer upgrade support
+reopens to verify it and commit a new write, then reopens once more to read that write. Preserve the fixture and any
+failure evidence locally; CI uploads diagnostic files, not physical databases. Do not infer upgrade support
 from these gates: the full installed-release upgrade matrix remains required.
 
 ## Backup choices

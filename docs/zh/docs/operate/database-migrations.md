@@ -511,11 +511,18 @@ SQL 日志、压缩后的原生日志，以及慢执行时的事务快照。独�
 两个显式重开验收均在 Linux 上执行，每次重开前通过内核退出事件确认上一代进程已结束，不使用固定启动等待。
 测试优先使用 Python 的 `os.pidfd_open`，其次使用可选的 libc 封装；两者均缺失时，仅在锁定 wheels 对应的
 64 位 x86_64 和 aarch64 架构上调用 Linux syscall。内核报错或退出等待超时仍会导致验收失败。
-故障库验收应先在隔离的 `1.4.0.post1` 环境中，
-使用 `--scenario restart-recovery --keep-failed-storage` 复现阻塞。
-停止引擎后，冻结失败输出中的 `tmp/pc-*/seekdb` 目录，并保持原件不变。此场景在 `powercontext` 数据库中创建合成数据，
-包括故障库测试要求的 `preserved` 内容和 `Keep` 标签。健康库、结构或哨兵数据不同的库，不能用于证明该缺陷已恢复。
-使用同一冻结故障库的独立副本，对比旧引擎与修复后的引擎：
+故障库验收应使用当前安装的引擎冻结故障库。`pylibseekdb` 1.4.1 的磁盘布局与 1.4.0 不同，
+且拒绝打开另一种格式写入的目录，因此不能复用旧引擎冻结的故障库；profile 会说明必须改用逻辑导出/导入。
+请重新采集一份不可变的故障库：它会在 `powercontext` 数据库中提交故障库测试要求的 `preserved` 内容和 `Keep` 标签，
+随后直接杀掉正在运行的原生进程：
+
+```bash
+uv run --locked --extra seekdb python scripts/capture_seekdb_recovery_fixture.py \
+  --output /absolute/path/to/frozen/seekdb
+```
+
+该目录复现的是原生进程突然消失，并不复现历史 `1.4.0.post1` 的事务阻塞。保持原件不变，
+并使用同一冻结故障库的独立副本对比不同引擎：
 
 ```bash
 uv run --locked --extra seekdb python scripts/probe_seekdb_migration_lock.py \
@@ -524,7 +531,7 @@ uv run --locked --extra seekdb python scripts/probe_seekdb_migration_lock.py \
 ```
 
 故障库门禁只打开临时副本：创建并提交基线版本表、验证原始数据；重开后再次验证并提交新写入；第三次打开时读回该写入。
-故障库原件与旧版失败证据保存在本地；CI 只上传诊断文件，不上传物理数据库。这些门禁不代表完整升级支持，
+故障库原件与失败证据保存在本地；CI 只上传诊断文件，不上传物理数据库。这些门禁不代表完整升级支持，
 发布仍须通过安装产物的全部升级矩阵。
 
 ## 备份选择
