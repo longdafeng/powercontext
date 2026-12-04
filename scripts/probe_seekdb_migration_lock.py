@@ -369,8 +369,12 @@ def parse_arguments() -> argparse.Namespace:
     if arguments.scenario == "fixture-recovery" and arguments.fixture is None:
         parser.error("--scenario fixture-recovery requires --fixture")
     if arguments.fixture is not None:
+        from powercontext.builtin.persistence.seekdb import profile as seekdb_profile
+
         arguments.fixture = arguments.fixture.resolve()
-        if not (arguments.fixture / "etc/seekdb.data_version.bin").is_file():
+        # Either native layout is accepted; the profile refuses a directory written
+        # by the other engine format and explains the required logical export/import.
+        if not seekdb_profile.has_native_storage(arguments.fixture):
             parser.error("--fixture must be a recognized native seekdb directory")
     node = arguments.node or SCENARIOS[arguments.scenario]
     directory = arguments.output.resolve()
@@ -383,6 +387,17 @@ def parse_arguments() -> argparse.Namespace:
     return arguments
 
 
+def native_engine_path(binding: ModuleType) -> Path:
+    """Resolve the engine binary for the installed binding, in either wheel layout."""
+
+    root = Path(__file__).resolve().parents[1]
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from tests.seekdb_support import native_engine_path as resolve_engine
+
+    return resolve_engine(binding)
+
+
 def main() -> int:
     arguments = parse_arguments()
     if arguments.snapshot:
@@ -392,11 +407,7 @@ def main() -> int:
     node = arguments.node
     directory.mkdir(parents=True)
     binding = import_module("pylibseekdb")
-    binding_file = binding.__file__
-    if binding_file is None:
-        message = "The SeekDB binding has no module file; cannot locate its native engine"
-        raise RuntimeError(message)
-    native_engine = Path(binding_file).with_name("seekdb")
+    native_engine = native_engine_path(binding)
     with native_engine.open("rb") as engine_file:
         native_digest = hashlib.file_digest(engine_file, "sha256").hexdigest()
     (directory / "environment.json").write_text(

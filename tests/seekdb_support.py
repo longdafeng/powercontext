@@ -17,11 +17,17 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import platform
 import selectors
 import sys
+from pathlib import Path
 from typing import Any
+
+from sqlalchemy import Connection, text
+
+from powercontext.builtin.persistence.migrations.deployment import production_bundle
 
 
 def _open_pidfd(pid: int) -> int:
@@ -58,6 +64,56 @@ def _open_pidfd(pid: int) -> int:
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error))
     return descriptor
+
+
+def native_engine_path(module: Any) -> Path:
+    """Locate the native engine binary that the installed binding starts.
+
+    `pylibseekdb` 1.4.1 packages the engine under `bin/`; earlier wheels placed
+    it next to `__init__.py`. Acceptance evidence must identify the binary that
+    actually ran, so both layouts are resolved instead of assuming one.
+    """
+
+    binding_file = module.__file__
+    if binding_file is None:
+        message = "The SeekDB binding has no module file; cannot locate its native engine"
+        raise RuntimeError(message)
+    package = Path(binding_file).parent
+    for candidate in (package / "bin" / "seekdb", package / "seekdb"):
+        if candidate.is_file():
+            return candidate
+    message = f"No native seekdb engine binary was found under {package}"
+    raise FileNotFoundError(message)
+
+
+def seed_recovery_sentinels(connection: Connection) -> None:
+    """Create the pre-dream baseline and the sentinels the recovery gates read back.
+
+    A frozen fault fixture must carry exactly this committed state and no
+    `pc_schema_revision` table, because the fixture gate creates that table
+    itself after reopening the recovered directory.
+    """
+
+    bundle = production_bundle()
+    schema = json.loads((bundle.snapshot_directory / "schemas/pre_dream.json").read_text())
+    for statement in schema["mysql"]:
+        connection.exec_driver_sql(statement)
+    connection.execute(
+        text(
+            "INSERT INTO pc_artifacts (scope_id,family,artifact_id,revision,content) "
+            "VALUES ('s','memory','m',1,:content)"
+        ),
+        {"content": b'{"content":"preserved"}'},
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO pc_artifact_heads (scope_id,family,artifact_id,revision) VALUES ('s','memory','m',1)"
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO pc_artifact_tags "
+        "(scope_id,family,artifact_id,target_type,target_id,tag_key_hash,tag_key,tag,assigned_at) "
+        "VALUES ('s','memory','m','artifact','m',UNHEX(REPEAT('00',32)),'keep','Keep','2026-09-28 12:00:00')"
+    )
+    connection.commit()
 
 
 class RestartingInstance:

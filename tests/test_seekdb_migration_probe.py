@@ -76,6 +76,33 @@ def test_probe_rejects_a_binding_without_a_module_file(tmp_path: Path, monkeypat
         probe.main()
 
 
+@pytest.mark.parametrize("layout", ["bin", "package"])
+def test_engine_is_located_in_both_binding_layouts(tmp_path: Path, layout: str) -> None:
+    """1.4.1 ships the engine under bin/; earlier wheels placed it in the package."""
+    package = tmp_path / "pylibseekdb"
+    engine = package / "bin" / "seekdb" if layout == "bin" else package / "seekdb"
+    engine.parent.mkdir(parents=True, exist_ok=True)
+    engine.write_bytes(b"engine")
+    binding = ModuleType("pylibseekdb")
+    binding.__file__ = str(package / "__init__.py")
+    assert seekdb_support.native_engine_path(binding) == engine
+    assert probe.native_engine_path(binding) == engine
+
+
+def test_engine_lookup_rejects_a_binding_without_a_binary(tmp_path: Path) -> None:
+    package = tmp_path / "pylibseekdb"
+    package.mkdir()
+    binding = ModuleType("pylibseekdb")
+    binding.__file__ = str(package / "__init__.py")
+    with pytest.raises(FileNotFoundError, match="No native seekdb engine"):
+        seekdb_support.native_engine_path(binding)
+
+
+def test_installed_binding_ships_a_locatable_engine() -> None:
+    binding = pytest.importorskip("pylibseekdb")
+    assert seekdb_support.native_engine_path(binding).is_file()
+
+
 @pytest.fixture
 def owned_process() -> Iterator[subprocess.Popen[bytes]]:
     with subprocess.Popen(

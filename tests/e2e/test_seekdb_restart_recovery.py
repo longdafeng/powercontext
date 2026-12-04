@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import shutil
 import tempfile
@@ -27,12 +26,11 @@ from importlib import import_module
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection
 
 from powercontext.builtin.persistence.migrations.connections import BackendIdentity, MaintenanceConnections
-from powercontext.builtin.persistence.migrations.deployment import production_bundle
 from powercontext.builtin.persistence.seekdb import SeekDBConfig, profile
-from tests.seekdb_support import RestartingInstance
+from tests.seekdb_support import RestartingInstance, seed_recovery_sentinels
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("POWERCONTEXT_TEST_SEEKDB_RESTART_RECOVERY") != "1",
@@ -71,29 +69,10 @@ def recovery_path() -> Iterator[Path]:
 def test_metadata_inspection_survives_last_client_restarts(recovery_path: Path) -> None:
     import_module("pylibseekdb")
     connections = MaintenanceConnections(SeekDBConfig(path=recovery_path / "seekdb"))
-    bundle = production_bundle()
-    schema = json.loads((bundle.snapshot_directory / "schemas/pre_dream.json").read_text())
 
     def seed(connection: Connection | None, _identity: BackendIdentity, _guard: Callable[[], None]) -> None:
         assert connection is not None
-        for statement in schema["mysql"]:
-            connection.exec_driver_sql(statement)
-        connection.execute(
-            text(
-                "INSERT INTO pc_artifacts (scope_id,family,artifact_id,revision,content) "
-                "VALUES ('s','memory','m',1,:content)"
-            ),
-            {"content": b'{"content":"preserved"}'},
-        )
-        connection.exec_driver_sql(
-            "INSERT INTO pc_artifact_heads (scope_id,family,artifact_id,revision) VALUES ('s','memory','m',1)"
-        )
-        connection.exec_driver_sql(
-            "INSERT INTO pc_artifact_tags "
-            "(scope_id,family,artifact_id,target_type,target_id,tag_key_hash,tag_key,tag,assigned_at) "
-            "VALUES ('s','memory','m','artifact','m',UNHEX(REPEAT('00',32)),'keep','Keep','2026-09-28 12:00:00')"
-        )
-        connection.commit()
+        seed_recovery_sentinels(connection)
 
     def inspect(connection: Connection | None, _identity: BackendIdentity, _guard: Callable[[], None]) -> None:
         assert connection is not None
@@ -140,8 +119,9 @@ def test_saved_fault_recovers_and_remains_usable_after_reopen(recovery_path: Pat
     if not configured:
         pytest.fail("enabled recovery acceptance requires an immutable native fault fixture directory", pytrace=False)
     source = Path(configured).resolve()
-    assert (source / "etc/seekdb.data_version.bin").is_file(), "unrecognized native fault fixture"
-    assert (source / "store/sstable/meta.db").is_file(), "unrecognized native fault fixture"
+    # Accept either native layout. A directory written by another engine format is
+    # refused by the profile itself, which explains the required logical export/import.
+    assert profile.has_native_storage(source), "unrecognized native fault fixture"
     path = recovery_path / "seekdb"
     # Open only the disposable clone, including for startup/recovery writes.
     shutil.copytree(
