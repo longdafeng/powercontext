@@ -1527,4 +1527,5 @@ def test_full_server_upgrade_with_renamed_check(backend, interrupted):
         )
     assert _apply(runner, policy="manual").changed
     assert runner.verify().state == "ready"
-    assert not _apply(runner, policy="manual").changed
+    # The recovery acknowledgement was consumed; a fresh command has no stale token.
+    assert not _apply(_full_server_runner(backend), policy="manual").changed
