@@ -137,6 +137,12 @@ def test_sqlite_invalid_target_reports_unsupported_without_creating_anything(tmp
     ("version", "comment", "product", "expected"),
     [
         ("5.7.25-OceanBase seekdb-v1.4.0.0", "OceanBase 4.3.5.3 seekdb (r1.4.0.0)", "seekdb", (1, 4, 0)),
+        (
+            "5.7.25-OceanBase seekdb-v1.4.1.0",
+            "OceanBase 4.3.5.3 seekdb (r1.4.1.0) (Built 1-fbab81fb34f9281b6b58938b0f3442793fd13469)",
+            "seekdb",
+            (1, 4, 1),
+        ),
         ("5.7.25", "OceanBase seekdb (r1.1.0.0)", "seekdb", (1, 1, 0)),
         ("5.7.25-OceanBase_CE-v4.6.2.0", "OceanBase", "oceanbase_ai", (4, 6, 2)),
         ("8.0.36", "MySQL Community Server", None, None),

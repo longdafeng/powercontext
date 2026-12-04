@@ -268,6 +268,7 @@ def test_profile_accepts_an_empty_compatibility_mode_on_a_seekdb_version() -> No
         (("ob_compatibility_mode", "MYSQL"), "8.0.36", "mysql"),
         (("ob_compatibility_mode", "mysql"), "5.7.25-OceanBase seekdb-v1.4.0.0", "mysql"),
         (None, "5.7.25-OceanBase seekdb-v1.4.0.0", "seekdb"),
+        (None, "5.7.25-OceanBase seekdb-v1.4.1.0", "seekdb"),
         (("ob_compatibility_mode", ""), "5.7.25-OceanBase seekdb-v1.4.0.0", "seekdb"),
         (("ob_compatibility_mode", None), "5.7.25-OceanBase seekdb-v1.4.0.0", "seekdb"),
         (("ob_compatibility_mode", "ORACLE"), "5.7.25-OceanBase seekdb-v1.4.0.0", "unsupported"),
