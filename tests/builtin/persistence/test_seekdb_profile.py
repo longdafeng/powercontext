@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
-from types import SimpleNamespace, TracebackType
+from types import ModuleType, SimpleNamespace, TracebackType
 from typing import cast
 
 import pytest
@@ -29,7 +29,7 @@ from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from powercontext.builtin.persistence.database import AsyncDatabase
-from powercontext.builtin.persistence.seekdb import SeekDBConfig, SeekDBProfile
+from powercontext.builtin.persistence.seekdb import SeekDBConfig, SeekDBInspectionError, SeekDBProfile
 from powercontext.builtin.persistence.seekdb import profile as seekdb_profile_module
 
 
@@ -320,3 +320,87 @@ def test_legacy_database_probe_never_echoes_sql(monkeypatch) -> None:
 
     assert len(seen) == 1
     assert seen[0].echo is False
+
+
+def _write_native_storage(path: Path, *, legacy: bool, local_store: bool) -> None:
+    """Create the on-disk markers of one seekdb engine generation."""
+
+    if legacy:
+        (path / "etc").mkdir(parents=True, exist_ok=True)
+        (path / "store" / "sstable").mkdir(parents=True, exist_ok=True)
+        (path / "etc" / "seekdb.data_version.bin").touch()
+        (path / "store" / "sstable" / "meta.db").touch()
+    if local_store:
+        (path / "store" / "local").mkdir(parents=True, exist_ok=True)
+        (path / "store" / "sstable").mkdir(parents=True, exist_ok=True)
+        (path / "store" / "local" / "data").touch()
+        (path / "store" / "sstable" / "block_file").touch()
+
+
+def test_native_storage_recognizes_both_engine_formats(tmp_path: Path) -> None:
+    legacy = tmp_path / "legacy"
+    _write_native_storage(legacy, legacy=True, local_store=False)
+    local_store = tmp_path / "local-store"
+    _write_native_storage(local_store, legacy=False, local_store=True)
+    partial = tmp_path / "partial"
+    (partial / "store" / "local").mkdir(parents=True)
+    (partial / "store" / "local" / "data").touch()
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    assert seekdb_profile_module.has_native_storage(legacy)
+    assert seekdb_profile_module.has_native_storage(local_store)
+    assert not seekdb_profile_module.has_native_storage(partial)
+    assert not seekdb_profile_module.has_native_storage(empty)
+
+
+@pytest.mark.parametrize(
+    ("engine", "legacy", "local_store"),
+    [("1.4.1.post2", True, False), ("1.4.0.post2", False, True)],
+)
+def test_open_instance_rejects_storage_from_another_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine: str, legacy: bool, local_store: bool
+) -> None:
+    """A directory written by the other engine generation must never reach the native open."""
+
+    path = tmp_path / "seekdb"
+    _write_native_storage(path, legacy=legacy, local_store=local_store)
+    opened: list[str] = []
+
+    module = ModuleType("pylibseekdb")
+
+    async def aopen(target: str) -> _SeekDBInstance:
+        opened.append(target)
+        raise AssertionError("an incompatible directory must not reach the engine")  # noqa: TRY003
+
+    setattr(module, "aopen", aopen)  # noqa: B010 - the engine binding is the subject of this test
+    monkeypatch.setattr(seekdb_profile_module, "version", lambda _name: engine)
+
+    with pytest.raises(SeekDBInspectionError, match="storage format does not match"):
+        asyncio.run(seekdb_profile_module._open_instance(module, path))
+
+    assert opened == []
+
+
+def test_installed_engine_creates_the_native_storage_it_recognizes(tmp_path: Path) -> None:
+    """The installed seekdb 1.4.1 engine writes the local-store format its own gate accepts."""
+
+    from importlib.metadata import version as installed_version
+
+    from packaging.version import Version
+
+    pytest.importorskip("pylibseekdb")
+    assert Version(installed_version("pylibseekdb")) >= Version("1.4.1")
+
+    path = tmp_path / "seekdb"
+
+    async def scenario() -> None:
+        instance = await seekdb_profile_module._open_instance(seekdb_profile_module._load_binding(), path)
+        try:
+            legacy, local_store = seekdb_profile_module._storage_formats(path)
+            assert local_store and not legacy
+            assert seekdb_profile_module.has_native_storage(path)
+        finally:
+            instance.close()
+
+    asyncio.run(scenario())

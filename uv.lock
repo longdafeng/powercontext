@@ -3699,7 +3699,7 @@ requires-dist = [
     { name = "pydantic-settings", marker = "extra == 'ops'", specifier = ">=2.7,<3" },
     { name = "pydantic-settings", marker = "extra == 'seekdb'", specifier = ">=2.7,<3" },
     { name = "pydantic-settings", marker = "extra == 'server'", specifier = ">=2.7,<3" },
-    { name = "pylibseekdb", marker = "(sys_platform == 'darwin' and extra == 'seekdb') or (sys_platform == 'linux' and extra == 'seekdb')", specifier = ">=1.4.0.post2,<2" },
+    { name = "pylibseekdb", marker = "(sys_platform == 'darwin' or sys_platform == 'linux') and extra == 'seekdb'", specifier = ">=1.4.1.post2,<2" },
     { name = "pymysql", marker = "extra == 'builtin'", specifier = ">=1.2,<1.2.1" },
     { name = "pymysql", marker = "extra == 'cli'", specifier = ">=1.2,<1.2.1" },
     { name = "pymysql", marker = "extra == 'ops'", specifier = ">=1.2,<1.2.1" },
@@ -4375,20 +4375,18 @@ crypto = [
 
 [[package]]
 name = "pylibseekdb"
-version = "1.4.0.post2"
+version = "1.4.1.post2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pymysql" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5a/12/34bd9aece4ff1509fcfc26f1f3d59ef2f2957532b86d4f6bc2cdbc458a64/pylibseekdb-1.4.0.post2-cp311-cp311-macosx_15_0_arm64.whl", hash = "sha256:8735078eaa1744a680ab53eb19f8f7c6320daddf483a1f8f021a73e0a5ac1ffe", size = 52196321, upload-time = "2026-10-28T02:07:25.799Z" },
-    { url = "https://files.pythonhosted.org/packages/0c/af/f2bc288cf07c3a25a595ff8f62549b5f6e2a9a555516f4972ae52ecd9aa6/pylibseekdb-1.4.0.post2-cp311-cp311-macosx_15_0_x86_64.whl", hash = "sha256:fdff9a5c4ef0dcf8ec448b117448dfe5ebe8419af2fdf83068693409fad60433", size = 63581520, upload-time = "2026-10-28T02:07:32.651Z" },
-    { url = "https://files.pythonhosted.org/packages/c8/69/496442da6839cb657f2d2e3278100e18814119c795655b2854089f994bdb/pylibseekdb-1.4.0.post2-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:f688bbe6a6c2157492a8c269a6adb30324f6d0cd416567068cfee02b5669541e", size = 49416707, upload-time = "2026-10-28T02:07:37.761Z" },
-    { url = "https://files.pythonhosted.org/packages/3d/5b/fb0c4a1ea96a7e2494d9f28aa346a7a705e9de47232a0565a55594354000/pylibseekdb-1.4.0.post2-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:3f46d826badf0635cc729d6fc8826799ed2e1db07214430853c53d1422a90a21", size = 53992968, upload-time = "2026-10-28T02:07:45.03Z" },
-    { url = "https://files.pythonhosted.org/packages/9b/ce/eadb9947a0984f3f707065683de3b73f8c0321d2c4bf7019969c0f774801/pylibseekdb-1.4.0.post2-cp312-abi3-macosx_15_0_arm64.whl", hash = "sha256:cc99c8d1ba930b16788170aef1771a0adb4dd6dc2af5fb02105a5445204ef967", size = 52194364, upload-time = "2026-10-28T02:07:55.934Z" },
-    { url = "https://files.pythonhosted.org/packages/2b/2f/129074e6ef4fa5650a0160e868ac86e4c11b11a8e2e0ca581495540453ff/pylibseekdb-1.4.0.post2-cp312-abi3-macosx_15_0_x86_64.whl", hash = "sha256:780c591e67fee830c33296f0dfc8ec83b5d66ad8c47fc8f1db7a6fcfdacebbef", size = 63579506, upload-time = "2026-10-28T02:08:01.78Z" },
-    { url = "https://files.pythonhosted.org/packages/b5/73/7e73a8dc99e739abc70ba640df9e373fa4294af59598aeb9518f6a649be5/pylibseekdb-1.4.0.post2-cp312-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:741fb9a38b91bc9c14a15370f41ccfff33eb62fdd979663cced1a2d4c579538f", size = 49413789, upload-time = "2026-10-28T02:08:06.551Z" },
-    { url = "https://files.pythonhosted.org/packages/89/0c/9aa217b9e7bbf94b598de5eac2edd96bb7c709c5bf8fc41b94dd88abc1e8/pylibseekdb-1.4.0.post2-cp312-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:833105ed55d7ff80e32d4a8f02571b5db9fc8cca670e7a3d1ce7b7ab67a3d1df", size = 53989775, upload-time = "2026-10-28T02:08:12.015Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/7b/b6ce6e76e9cdbf56f18aadc14d0897d1ad58eccfd5d9eb281ec5d3878f09/pylibseekdb-1.4.1.post2-cp311-cp311-macosx_15_0_arm64.whl", hash = "sha256:4e5f434c26bfb6df3d6c437858510271d2fecd9ca4693f82087efa920167d232", size = 44834557, upload-time = "2026-11-26T03:23:09.469Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/36/c090cf11220dc17a0c3e281e873517081ad91972a0da415449ac410a7ed1/pylibseekdb-1.4.1.post2-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:18ee20fcc8a8acf2d2a2cce5a82b28b4881299b0aaed0231d7488f8b3a8c37d6", size = 46036273, upload-time = "2026-11-26T03:23:13.116Z" },
+    { url = "https://files.pythonhosted.org/packages/48/41/e191e94e467fc276ea738440bf8b312488ac23996e7e03a4a6da21ff1472/pylibseekdb-1.4.1.post2-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:ed37d36528bce32232a0df50d529a7ee2dc3a269a3c458c4b4baa1062bb0e75a", size = 49185139, upload-time = "2026-11-26T03:23:17.28Z" },
+    { url = "https://files.pythonhosted.org/packages/ea/a7/269ca56479ed7c45da4edf8a558e2cc54991029227f5fded4218f8215b4b/pylibseekdb-1.4.1.post2-cp312-abi3-macosx_15_0_arm64.whl", hash = "sha256:e5ec4f9af9dfde3616093545ec4f145a45002e20bd5ee6b52d4f19a4dff005f1", size = 44832013, upload-time = "2026-11-26T03:23:24.504Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/66/135af8e5bc3d240c865ec8f7fa3d02ce543a652dfbf8c52c530222181b60/pylibseekdb-1.4.1.post2-cp312-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:93e07584c80d053b1480bf0fbbcbcfc657c4410708f7d0bc532a09c9ece082f2", size = 46032468, upload-time = "2026-11-26T03:23:29.138Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/1f/6ab805dce6acf3e28c8be7ab1730e9e8a2463cec95bf11ef098ced8602d3/pylibseekdb-1.4.1.post2-cp312-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:7a0fa8fa25d0a1eea4ef7abd2dc87c00043c5d7d488bee4ea3791588fa2a8d1b", size = 49179980, upload-time = "2026-11-26T03:23:33.094Z" },
 ]
 
 [[package]]

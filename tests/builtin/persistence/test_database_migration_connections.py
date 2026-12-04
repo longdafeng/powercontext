@@ -577,13 +577,22 @@ MaintenanceConnections(SeekDBConfig(path=Path(sys.argv[1]))).run(own, writable=T
     assert MaintenanceConnections(SeekDBConfig(path=path)).run(read) == "preserved"
 
 
-@pytest.mark.skipif(
-    not os.environ.get("POWERCONTEXT_TEST_MIGRATION_OCEANBASE_URL"),
-    reason="dedicated real OceanBase target not configured",
+@pytest.mark.parametrize(
+    ("variable", "product"),
+    [
+        ("POWERCONTEXT_TEST_MIGRATION_OCEANBASE_URL", "oceanbase"),
+        # A standalone seekdb server keeps its own maintenance identity while
+        # sharing the OceanBase URL contract and single-host coordination.
+        ("POWERCONTEXT_TEST_MIGRATION_STANDALONE_SEEKDB_URL", "seekdb"),
+    ],
 )
-def test_real_oceanbase_single_host_coordinator_excludes_other_maintenance_and_survives_commit(tmp_path: Path) -> None:
+def test_real_single_host_coordinator_excludes_other_maintenance_and_survives_commit(
+    tmp_path: Path, variable: str, product: str
+) -> None:
     """Run maintenance only on one host and evidence directory, without business DDL."""
-    value = os.environ["POWERCONTEXT_TEST_MIGRATION_OCEANBASE_URL"]
+    value = os.environ.get(variable)
+    if not value:
+        pytest.skip("dedicated real maintenance target not configured")
     url = make_url(value)
     assert url.database and url.database.startswith("pc_migration_probe_"), (
         "Only a dedicated scratch database is allowed"
@@ -591,7 +600,7 @@ def test_real_oceanbase_single_host_coordinator_excludes_other_maintenance_and_s
     config = OceanBaseConfig.model_validate({"url": value})
     adapter = MaintenanceConnections(config, evidence_directory=tmp_path, lock_coordination="single-host")
     identity = adapter.run(lambda _connection, target, _verify: target)
-    assert identity.product == "oceanbase"
+    assert identity.product == product
     assert identity.database_name == url.database
 
     def diagnostic(error: MigrationError) -> str:

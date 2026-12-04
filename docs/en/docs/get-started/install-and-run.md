@@ -234,7 +234,7 @@ This minimal launch does not enable model-backed extraction or vector search. To
 
 ## Use embedded seekDB
 
-Embedded seekDB is available on Linux and macOS when a compatible `pylibseekdb` wheel is available. Windows does not support this embedded backend. Install or replace the tool with the optional seekDB extra:
+Embedded seekDB is available on Linux and macOS when a compatible `pylibseekdb` wheel is available; the extra requires `pylibseekdb>=1.4.1.post2` (seekdb 1.4.1). Windows does not support this embedded backend. Install or replace the tool with the optional seekDB extra:
 
 ```bash
 uv tool install --force "powercontext[cli,server,seekdb]==1.6.1"
