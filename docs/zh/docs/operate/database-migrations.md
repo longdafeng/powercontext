@@ -488,7 +488,7 @@ powercontext server db-migrate verify --env-file oceanbase.env \
 
 ## 原生 SeekDB 重启与恢复验收
 
-嵌入式引擎必须使用 `pylibseekdb>=1.4.1.post2,<2`。迁移检查保留
+嵌入式引擎必须使用 `pylibseekdb>=1.4.1.post2,<2`。该绑定携带原生事务恢复修复，并写入 1.4.1 存储布局。迁移检查保留
 `SHOW TRIGGERS`，并在操作之间释放最后一个客户端。分别在 Python 3.11 和 Python 3.14 环境中，从仓库根目录执行：
 
 ```bash
