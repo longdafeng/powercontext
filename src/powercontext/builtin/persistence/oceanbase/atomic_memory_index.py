@@ -60,7 +60,7 @@ from powercontext.builtin.persistence.atomic_memory_index_schema import (
     ATOMIC_MEMORY_PROJECTION_FORMAT,
     atomic_memory_current_table,
 )
-from powercontext.builtin.persistence.oceanbase.fulltext_index import ensure_fulltext_index
+from powercontext.builtin.persistence.oceanbase.fulltext_index import SPACE_STOPWORDS, ensure_fulltext_index
 from powercontext.builtin.persistence.oceanbase.vector import OceanBaseVector
 from powercontext.builtin.persistence.schema import create_tables
 
@@ -81,46 +81,6 @@ _NATIVE_FTS_PROBE = (
     "AND MATCH(searchable_text^1, 'powercontext', 'operator=or;minimum_should_match=1') LIMIT 1"
 )
 _NATIVE_FTS_MATCH = "MATCH(searchable_text^1, :fts_query, :fts_options)"
-# The registered SPACE parser uses its built-in stoplist. Analyzer terms are
-# encoded to fit its token-size bounds, but retain these words (including quoted
-# identifiers). Native term counts cannot stand in for Analyzer coverage then.
-_SPACE_STOPWORDS = frozenset([
-    "a",
-    "about",
-    "an",
-    "are",
-    "as",
-    "at",
-    "be",
-    "by",
-    "com",
-    "de",
-    "en",
-    "for",
-    "from",
-    "how",
-    "i",
-    "in",
-    "is",
-    "it",
-    "la",
-    "of",
-    "on",
-    "or",
-    "that",
-    "the",
-    "this",
-    "to",
-    "was",
-    "what",
-    "when",
-    "where",
-    "who",
-    "will",
-    "with",
-    "und",
-    "www",
-])
 
 
 def oceanbase_atomic_memory_vector_sql(eligibility: str, /) -> str:
@@ -190,7 +150,7 @@ class OceanBaseAtomicMemoryIndex(RelationalAtomicMemoryIndex):
         # Managed-schema startup can skip initialize(). Cache by pool so reusing
         # this index with another backend, or disposing its engine, cannot carry
         # a capability decision into a different connection lifecycle.
-        if _SPACE_STOPWORDS.intersection(terms):
+        if SPACE_STOPWORDS.intersection(terms):
             return False
         # run_sync is also implemented by migration's pinned connection; it keeps
         # the capability probe on the executor's existing connection and lock.

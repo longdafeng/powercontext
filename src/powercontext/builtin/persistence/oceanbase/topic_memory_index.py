@@ -35,6 +35,7 @@ from sqlalchemy import (
     func,
     insert,
     literal,
+    or_,
     select,
     text,
     union_all,
@@ -57,7 +58,10 @@ from powercontext.builtin.artifacts.topic_memory import (
     TopicMemorySearchRequest,
     TopicMemoryStorageInvariantError,
 )
-from powercontext.builtin.persistence.oceanbase.fulltext_index import ensure_fulltext_index
+from powercontext.builtin.persistence.oceanbase.fulltext_index import (
+    SPACE_STOPWORD_TERMS,
+    ensure_fulltext_index,
+)
 from powercontext.builtin.persistence.oceanbase.vector import OceanBaseVector
 from powercontext.builtin.persistence.tables import (
     TOPIC_MEMORY_ACTIVE_CHUNKS_TABLE,
@@ -183,12 +187,24 @@ class OceanBaseTopicMemoryFTSIndex:
         query_terms, coverage_required = fts_query_requirements(request.query, floor=request.admission)
         if coverage_required > len(query_terms):
             return TopicMemorySearchChannels()
+        # The SPACE parser drops its built-in stopwords from native scoring even when the
+        # caller quoted them, so MATCH cannot retrieve a projection whose only shared
+        # evidence is one of them. Whole-term coverage over those terms restores that
+        # retrieval. Admission still counts every Analyzer term, and native scoring still
+        # ranks whatever it can score, so a coverage-only row reports its true zero score.
+        stopword_terms = tuple(term for term in query_terms if term in SPACE_STOPWORD_TERMS)
         topic_score = match(TOPIC_MEMORY_ACTIVE_TOPICS_TABLE.c.searchable_text, against=request.analyzed_query)
         topic_coverage = _coverage_expression(
             TOPIC_MEMORY_ACTIVE_TOPICS_TABLE.c.searchable_text,
             query_terms,
             coverage_required,
         )
+        topic_retrieval = topic_score
+        if stopword_terms:
+            topic_retrieval = or_(
+                topic_score,
+                _coverage_expression(TOPIC_MEMORY_ACTIVE_TOPICS_TABLE.c.searchable_text, stopword_terms, 1),
+            )
         topic_matches = (
             select(
                 TOPIC_MEMORY_ACTIVE_TOPICS_TABLE.c.artifact_id,
@@ -198,7 +214,7 @@ class OceanBaseTopicMemoryFTSIndex:
                 topic_score.label("raw_score"),
                 topic_coverage.label("coverage"),
             )
-            .where(TOPIC_MEMORY_ACTIVE_TOPICS_TABLE.c.scope_id == scope_id, topic_score)
+            .where(TOPIC_MEMORY_ACTIVE_TOPICS_TABLE.c.scope_id == scope_id, topic_retrieval)
             .cte("topic_matches")
         )
         topic_candidates = (
@@ -231,6 +247,12 @@ class OceanBaseTopicMemoryFTSIndex:
             query_terms,
             coverage_required,
         )
+        chunk_retrieval = chunk_score
+        if stopword_terms:
+            chunk_retrieval = or_(
+                chunk_score,
+                _coverage_expression(TOPIC_MEMORY_ACTIVE_CHUNKS_TABLE.c.searchable_text, stopword_terms, 1),
+            )
         chunk_candidates = (
             select(
                 TOPIC_MEMORY_ACTIVE_TOPICS_TABLE.c.artifact_id.label("artifact_id"),
@@ -265,7 +287,7 @@ class OceanBaseTopicMemoryFTSIndex:
             )
             .where(
                 TOPIC_MEMORY_ACTIVE_CHUNKS_TABLE.c.scope_id == scope_id,
-                chunk_score,
+                chunk_retrieval,
             )
             .subquery()
         )
