@@ -283,6 +283,64 @@ def test_oceanbase_fts_initializes_and_queries_both_current_projection_channels(
     asyncio.run(scenario())
 
 
+def _compiled_search_statements(calls) -> list[tuple[str, list[object]]]:
+    statements = []
+    for call in calls:
+        compiled = call.args[0].compile(dialect=mysql.dialect())
+        statements.append((str(compiled), list(compiled.params.values())))
+    return statements
+
+
+@pytest.mark.parametrize(
+    ("query", "analyzed_query", "stopword_term"),
+    [('"the"', "the", " the "), ('"i"', "pcu69", " pcu69 ")],
+)
+def test_oceanbase_fts_retrieves_quoted_stopword_evidence_by_whole_term_coverage(
+    query, analyzed_query, stopword_term
+) -> None:
+    """The SPACE parser cannot score a quoted stopword, so retrieval must not rest on MATCH alone."""
+
+    async def scenario() -> None:
+        connection = AsyncMock(spec=AsyncConnection)
+        connection.dialect = mysql.dialect()
+        connection.scalar.side_effect = (0, 0, 0, 0, 0, 0)
+        connection.execute.return_value.mappings = MagicMock(return_value=())
+        index = OceanBaseTopicMemoryFTSIndex()
+        await index.initialize(cast(AsyncConnection, connection))
+
+        await index.search(
+            cast(AsyncConnection, connection),
+            "scope-a",
+            TopicMemorySearchRequest(query=query, analyzed_query=analyzed_query, candidate_limit=20, mode="fts"),
+        )
+        await index.search(
+            cast(AsyncConnection, connection),
+            "scope-a",
+            TopicMemorySearchRequest(
+                query="lease recovery", analyzed_query="lease recovery", candidate_limit=20, mode="fts"
+            ),
+        )
+
+        # One probe from initialize, then two channel statements per search.
+        calls = list(connection.execute.await_args_list)
+        assert len(calls) == 5
+        stopword_statements = _compiled_search_statements(calls[1:3])
+        native_statements = _compiled_search_statements(calls[3:5])
+
+        for (stopword_sql, stopword_parameters), (native_sql, native_parameters) in zip(
+            stopword_statements, native_statements, strict=True
+        ):
+            # Retrieval widens to whole-term coverage and keeps native scoring as one branch.
+            assert " OR " in stopword_sql
+            assert stopword_term in stopword_parameters
+            assert " OR " not in native_sql
+            assert stopword_term not in native_parameters
+        assert "MATCH (pc_topic_memory_active_topics.searchable_text) AGAINST" in stopword_statements[0][0]
+        assert "MATCH (pc_topic_memory_active_chunks.searchable_text) AGAINST" in stopword_statements[1][0]
+
+    asyncio.run(scenario())
+
+
 LIVE_URL = os.environ.get("POWERCONTEXT_TEST_OCEANBASE_URL")
 
 
@@ -364,6 +422,54 @@ def test_live_oceanbase_topic_vector_hybrid_and_detail_search() -> None:
                         assert all(
                             hit.chunk_ordinal is not None and hit.distance == 0 for hit in channels.detail_vector
                         )
+            finally:
+                if database_created:
+                    async with server_profile.database.transaction() as connection:
+                        await connection.exec_driver_sql(f"DROP DATABASE `{database_name}`")
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(
+    not LIVE_URL,
+    reason="set POWERCONTEXT_TEST_OCEANBASE_URL to an OceanBase MySQL-mode URL with database creation and deletion privileges",
+)
+def test_live_oceanbase_topic_stopword_recall_uses_whole_term_coverage() -> None:
+    """A quoted stopword can be the only evidence a Topic shares, and native MATCH cannot score it."""
+
+    async def scenario() -> None:
+        assert LIVE_URL is not None
+        index = OceanBaseTopicMemoryFTSIndex()
+        repository = TopicMemoryRepository(index=index)
+        database_name = f"pc_test_{uuid4().hex}"
+        database_created = False
+        async with OceanBaseProfile.open(OceanBaseConfig(url=SecretStr(LIVE_URL)), tables=()) as server_profile:
+            try:
+                async with server_profile.database.transaction() as connection:
+                    await connection.exec_driver_sql(f"CREATE DATABASE `{database_name}`")
+                    database_created = True
+                test_url = make_url(LIVE_URL).set(database=database_name).render_as_string(hide_password=False)
+                async with OceanBaseProfile.open(
+                    OceanBaseConfig(url=SecretStr(test_url)), tables=BUILTIN_TABLES + index.tables
+                ) as profile:
+                    async with profile.database.transaction() as connection:
+                        await repository.initialize(connection)
+                    content = TopicMemoryContent(
+                        title="deploymentmarker", summary="the not", detail="Durable deployment evidence"
+                    )
+                    projection = prepare_topic_memory_projection(content)
+                    async with profile.database.transaction() as connection:
+                        await repository.publish_create(
+                            connection, "scope-a", "topic-stopword", TopicMemoryDraft(content=content), projection
+                        )
+                    async with profile.database.transaction() as connection:
+                        recalled = await repository.search(connection, "scope-a", '"the"', limit=2, mode="fts")
+                        assert [hit.artifact_ref.artifact_id for hit in recalled.hits] == ["topic-stopword"]
+                        # Coverage retrieval stays whole-term: another stopword the Topic lacks recalls nothing.
+                        other_stopword = await repository.search(connection, "scope-a", '"with"', limit=2, mode="fts")
+                        assert other_stopword.hits == ()
+                        absent = await repository.search(connection, "scope-a", '"absentmarker"', limit=2, mode="fts")
+                        assert absent.hits == ()
             finally:
                 if database_created:
                     async with server_profile.database.transaction() as connection:

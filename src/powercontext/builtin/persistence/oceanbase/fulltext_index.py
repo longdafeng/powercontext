@@ -22,7 +22,54 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from powercontext.builtin.artifacts.search import analyze_text
+
 _INDEX_DDL_RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8, 1.6)
+# The registered SPACE parser uses its built-in stoplist, so it drops these words
+# from native scoring even when the caller quoted them. Analyzer terms are encoded
+# to fit its token-size bounds but retain them, so native term counts cannot stand
+# in for Analyzer coverage.
+SPACE_STOPWORDS = frozenset([
+    "a",
+    "about",
+    "an",
+    "are",
+    "as",
+    "at",
+    "be",
+    "by",
+    "com",
+    "de",
+    "en",
+    "for",
+    "from",
+    "how",
+    "i",
+    "in",
+    "is",
+    "it",
+    "la",
+    "of",
+    "on",
+    "or",
+    "that",
+    "the",
+    "this",
+    "to",
+    "was",
+    "what",
+    "when",
+    "where",
+    "who",
+    "will",
+    "with",
+    "und",
+    "www",
+])
+# Analyzer terms reach an index encoded, so a quoted stopword below the parser's token
+# bound arrives as its pcu-prefixed form rather than as the word itself. Compare against
+# what the Analyzer emits, not against the raw word.
+SPACE_STOPWORD_TERMS = frozenset(analyze_text(" ".join(sorted(SPACE_STOPWORDS))).split())
 _INDEX_EXISTS_SQL = text(
     "SELECT COUNT(*) FROM information_schema.statistics "
     "WHERE table_schema = DATABASE() AND table_name = :table_name AND index_name = :index_name"
