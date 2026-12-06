@@ -485,13 +485,19 @@ def sqlite_fts_coverage_sql(terms: tuple[str, ...], /) -> tuple[str, dict[str, o
     )
 
 
-def oceanbase_fts_coverage_sql(terms: tuple[str, ...], /) -> tuple[str, dict[str, object]]:
-    """Count whole terms with logarithmic expression depth on OceanBase and seekdb."""
+def oceanbase_fts_coverage_sql(
+    terms: tuple[str, ...], /, *, prefix: str = "fts_term_"
+) -> tuple[str, dict[str, object]]:
+    """Count whole terms with logarithmic expression depth on OceanBase and seekdb.
+
+    A distinct prefix keeps a second coverage expression in the same statement from
+    reusing the first one's bind parameter names.
+    """
 
     parameters: dict[str, object] = {}
     coverage: list[str] = []
     for index, term in enumerate(terms):
-        key = f"fts_term_{index}"
+        key = f"{prefix}{index}"
         parameters[key] = f" {term} "
         coverage.append(
             f"CASE WHEN LOCATE(BINARY :{key}, BINARY CONCAT(' ', searchable_text, ' ')) > 0 THEN 1 ELSE 0 END"

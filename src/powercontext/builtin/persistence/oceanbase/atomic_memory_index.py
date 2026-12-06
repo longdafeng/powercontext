@@ -83,6 +83,28 @@ _NATIVE_FTS_PROBE = (
 _NATIVE_FTS_MATCH = "MATCH(searchable_text^1, :fts_query, :fts_options)"
 
 
+def _native_blind_terms(terms: tuple[str, ...], /) -> tuple[str, ...]:
+    """Return the Analyzer terms the registered SPACE parser drops from native scoring.
+
+    A short word reaches an index encoded, and an encoded form is an ordinary token the
+    parser keeps, so only the stopwords that stay whole are invisible to MATCH.
+    """
+
+    return tuple(term for term in terms if term in SPACE_STOPWORDS)
+
+
+def _stopword_retrieval_sql(score: str, terms: tuple[str, ...], parameters: dict[str, object], /) -> str:
+    """Retrieve by native scoring, or by whole-term coverage over what scoring cannot see."""
+
+    retrieval = f"{score} > 0"
+    blind_terms = _native_blind_terms(terms)
+    if not blind_terms:
+        return retrieval
+    blind_coverage, blind_parameters = oceanbase_fts_coverage_sql(blind_terms, prefix="fts_blind_term_")
+    parameters.update(blind_parameters)
+    return f"({retrieval} OR ({blind_coverage}) >= 1)"
+
+
 def oceanbase_atomic_memory_vector_sql(eligibility: str, /) -> str:
     """Bounded ANN over current usable vectors with same-row qualification."""
     return (
@@ -433,10 +455,11 @@ class OceanBaseAtomicMemoryIndex(RelationalAtomicMemoryIndex):
             coverage, coverage_parameters = oceanbase_fts_coverage_sql(terms)
             parameters.update(coverage_parameters)
             score = "MATCH(searchable_text) AGAINST (:fts_query)"
+            retrieval = _stopword_retrieval_sql(score, terms, parameters)
             return (
                 f"SELECT {columns}, {score} AS score, {score} AS raw_score, "  # noqa: S608
                 f"'oceanbase_match' AS score_metric, {coverage} AS coverage FROM pc_atomic_memory_current "
-                f"WHERE scope_id = :scope_id AND ({eligibility}) AND {score} > 0 AND ({coverage}) >= {requirement}"
+                f"WHERE scope_id = :scope_id AND ({eligibility}) AND {retrieval} AND ({coverage}) >= {requirement}"
             )
         # For a validated floor (coverage <= 1, at least one matched term), a requirement above the term count can only
         # be the minimum match count, which the guard has already rejected; so required <= len(terms) here.
@@ -542,7 +565,8 @@ class OceanBaseAtomicMemoryIndex(RelationalAtomicMemoryIndex):
                     parameters.update(coverage_parameters)
                     parameters["fts_required"] = required
                     score = "MATCH(searchable_text) AGAINST (:fts_query)"
-                    admission = f"{score} > 0 AND ({coverage}) >= :fts_required"
+                    retrieval = _stopword_retrieval_sql(score, terms, parameters)
+                    admission = f"{retrieval} AND ({coverage}) >= :fts_required"
                 rows = (
                     await connection.execute(
                         text(
