@@ -15,21 +15,29 @@
 """Capability negotiation preserves old tenants without hiding database failures."""
 
 import asyncio
+import os
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from powercontext.builtin.artifacts.search import AdmissionFloor
+from powercontext.artifacts import ArtifactRef
+from powercontext.builtin.artifacts.search import AdmissionFloor, analyze_text
 from powercontext.builtin.persistence.atomic_memory_index import (
     AtomicMemoryIndexError,
     AtomicMemoryIndexFilter,
+    AtomicMemoryProjection,
     AtomicMemoryRelatedRequest,
     AtomicMemorySearchRequest,
+    PreparedAtomicMemoryProjection,
 )
+from powercontext.builtin.persistence.oceanbase import OceanBaseConfig, OceanBaseProfile
 from powercontext.builtin.persistence.oceanbase import atomic_memory_index as oceanbase_index
 from powercontext.builtin.persistence.oceanbase.atomic_memory_index import OceanBaseAtomicMemoryIndex
 
@@ -79,6 +87,7 @@ class _Connection:
         self.version = version
         self.native_query_error: BaseException | None = None
         self.parameters: list[dict[str, object]] = []
+        self.statements: list[str] = []
 
     async def run_sync(self, function):
         return function(SimpleNamespace(engine=self.sync_engine))
@@ -103,6 +112,7 @@ class _Connection:
         if native and self.native_query_error is not None:
             raise self.native_query_error
         self.parameters.append(dict(parameters))
+        self.statements.append(str(statement))
         # Distinct observations make routing visible without asserting a SQL template.
         return _Result(0.75 if native else 0.5)
 
@@ -227,6 +237,125 @@ def test_native_search_binding_count_is_independent_of_query_length():
         long = await _search(index, connection, " ".join(f"q{number:04}" for number in range(1000)))
         assert short.score == long.score == 0.75
         assert len(connection.parameters[0]) == len(connection.parameters[1])
+
+    asyncio.run(scenario())
+
+
+def test_stopword_queries_widen_retrieval_to_whole_term_coverage():
+    async def scenario():
+        connection = _Connection()
+        index = OceanBaseAtomicMemoryIndex()
+        await _search(index, connection, '"the"')
+        await index.related_ranks(
+            cast(AsyncConnection, connection),
+            "project",
+            AtomicMemoryRelatedRequest('"the"', AtomicMemoryIndexFilter()),
+        )
+
+        assert len(connection.statements) == 2
+        for statement, parameters in zip(connection.statements, connection.parameters, strict=True):
+            # The parser drops a quoted stopword from native scoring, so retrieval must
+            # also observe whole-term coverage over it.
+            assert "MATCH(searchable_text) AGAINST (:fts_query) > 0 OR" in statement
+            assert parameters["fts_blind_term_0"] == " the "
+            # Admission still counts every Analyzer term.
+            assert parameters["fts_term_0"] == " the "
+
+    asyncio.run(scenario())
+
+
+def test_encoded_stopword_keeps_native_retrieval():
+    async def scenario():
+        connection = _Connection()
+        # A short stopword reaches an index encoded, and an encoded form is an ordinary
+        # token the parser keeps, so native scoring still retrieves it.
+        await _search(OceanBaseAtomicMemoryIndex(), connection, '"i"')
+        assert "SCORE()" in connection.statements[0]
+        assert not any(key.startswith("fts_blind_term_") for key in connection.parameters[0])
+
+    asyncio.run(scenario())
+
+
+def test_queries_without_stopwords_keep_native_retrieval():
+    async def scenario():
+        connection = _Connection()
+        await _search(OceanBaseAtomicMemoryIndex(), connection, "alpha beta")
+        assert "SCORE()" in connection.statements[0]
+        assert not any(key.startswith("fts_blind_term_") for key in connection.parameters[0])
+
+    asyncio.run(scenario())
+
+
+LIVE_URL = os.environ.get("POWERCONTEXT_TEST_OCEANBASE_URL")
+
+
+@pytest.mark.skipif(
+    not LIVE_URL,
+    reason="set POWERCONTEXT_TEST_OCEANBASE_URL to an OceanBase MySQL-mode URL with database creation and deletion privileges",
+)
+def test_live_stopword_query_recalls_a_memory_by_whole_term_coverage() -> None:
+    """A quoted stopword can be the only evidence a memory shares, and MATCH cannot score it."""
+
+    async def scenario() -> None:
+        assert LIVE_URL is not None
+        index = OceanBaseAtomicMemoryIndex()
+        database_name = f"pc_test_{uuid4().hex}"
+        database_created = False
+        async with OceanBaseProfile.open(OceanBaseConfig(url=SecretStr(LIVE_URL)), tables=()) as server_profile:
+            try:
+                async with server_profile.database.transaction() as connection:
+                    await connection.exec_driver_sql(f"CREATE DATABASE `{database_name}`")
+                    database_created = True
+                test_url = make_url(LIVE_URL).set(database=database_name).render_as_string(hide_password=False)
+                async with OceanBaseProfile.open(
+                    OceanBaseConfig(url=SecretStr(test_url)), tables=index.tables
+                ) as profile:
+                    async with profile.database.transaction() as connection:
+                        await index.initialize(connection)
+                        await index.replace_many(
+                            connection,
+                            "scope-a",
+                            (
+                                AtomicMemoryProjection(
+                                    artifact_ref=ArtifactRef(
+                                        family="atomic-memory", artifact_id="memory-stopword", revision=1
+                                    ),
+                                    state_version=1,
+                                    prepared=PreparedAtomicMemoryProjection(
+                                        kind="fact",
+                                        text="deploymentmarker the not",
+                                        searchable_text=analyze_text("deploymentmarker the not"),
+                                        content_hash="0" * 64,
+                                    ),
+                                    tag_keys=(),
+                                ),
+                            ),
+                        )
+                    async with profile.database.transaction() as connection:
+                        recalled = await index.search(
+                            connection,
+                            "scope-a",
+                            AtomicMemorySearchRequest('"the"', AtomicMemoryIndexFilter(), limit=5),
+                        )
+                        assert [hit.artifact_ref.artifact_id for hit in recalled.fts] == ["memory-stopword"]
+                        # Coverage retrieval stays whole-term: another stopword it lacks recalls nothing.
+                        other = await index.search(
+                            connection,
+                            "scope-a",
+                            AtomicMemorySearchRequest('"with"', AtomicMemoryIndexFilter(), limit=5),
+                        )
+                        assert other.fts == ()
+                        # An ordinary term still recalls through native scoring alone.
+                        encoded = await index.search(
+                            connection,
+                            "scope-a",
+                            AtomicMemorySearchRequest('"not"', AtomicMemoryIndexFilter(), limit=5),
+                        )
+                        assert [hit.artifact_ref.artifact_id for hit in encoded.fts] == ["memory-stopword"]
+            finally:
+                if database_created:
+                    async with server_profile.database.transaction() as connection:
+                        await connection.exec_driver_sql(f"DROP DATABASE `{database_name}`")
 
     asyncio.run(scenario())
 
