@@ -103,6 +103,26 @@ def test_qualified_long_text_survives_high_scoring_low_coverage_matches(
 
 
 @pytest.mark.parametrize("family", ["experience", "skill"])
+def test_quoted_stopword_is_retrievable_without_native_score(migration_backend: MigrationBackend, family: str) -> None:
+    async def scenario() -> None:
+        async with open_builtin_contexts(BuiltinConfig(database=migration_backend.config)) as contexts:
+            await contexts.get("project")
+            target = await contexts.records.create_artifact(
+                "project", family, ArtifactWrite(content=_content(family, "where about", 1))
+            )
+            await contexts.records.create_artifact(
+                "project", family, ArtifactWrite(content=_content(family, "whereabouts", 2))
+            )
+            search = contexts.search_experience if family == "experience" else contexts.search_skills
+            for query in ('"where"', '"where" "about"'):
+                hits = await search("project", query, 8)
+                assert [hit.artifact_ref.artifact_id for hit in hits] == [target.artifact_id]
+            assert not await search("project", '"when"', 8)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("family", ["experience", "skill"])
 def test_unqualified_corrupt_body_does_not_break_public_search(
     migration_backend: MigrationBackend, family: str
 ) -> None:

@@ -234,7 +234,7 @@ powercontext server run --env-file /path/to/powercontext.env
 
 ## 使用嵌入式 seekDB
 
-在有兼容 `pylibseekdb` wheel 的 Linux 和 macOS 系统上可以使用嵌入式 seekDB；该 extra 要求 `pylibseekdb>=1.4.1.post2`（seekdb 1.4.1）。Windows 不支持该嵌入式后端。安装或替换工具时加入可选的 seekDB extra：
+嵌入式 seekDB extra 要求 `pylibseekdb>=1.4.1.post2,<2`。锁定的 `1.4.1.post2` wheel 支持 glibc 2.28 或更高版本的 Linux x86_64 和 arm64，以及 Apple Silicon macOS 15 或更高版本。该绑定不提供 Intel macOS 或原生 Windows wheel；这些平台可使用 SQLite 或远程 OceanBase 兼容数据库。安装或替换工具时加入可选的 seekDB extra：
 
 ```bash
 uv tool install --force "powercontext[cli,server,seekdb]==1.6.2"

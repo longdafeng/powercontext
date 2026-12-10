@@ -293,12 +293,12 @@ def _compiled_search_statements(calls) -> list[tuple[str, list[object]]]:
 
 @pytest.mark.parametrize(
     ("query", "analyzed_query", "stopword_term"),
-    [('"the"', "the", " the "), ('"i"', "pcu69", " pcu69 ")],
+    [('"the"', "the", " the "), ('"where"', "where", " where ")],
 )
 def test_oceanbase_fts_retrieves_quoted_stopword_evidence_by_whole_term_coverage(
     query, analyzed_query, stopword_term
 ) -> None:
-    """The SPACE parser cannot score a quoted stopword, so retrieval must not rest on MATCH alone."""
+    """The SPACE parser cannot score unencoded stopwords, so retrieval must not rest on MATCH alone."""
 
     async def scenario() -> None:
         connection = AsyncMock(spec=AsyncConnection)
@@ -313,26 +313,37 @@ def test_oceanbase_fts_retrieves_quoted_stopword_evidence_by_whole_term_coverage
             "scope-a",
             TopicMemorySearchRequest(query=query, analyzed_query=analyzed_query, candidate_limit=20, mode="fts"),
         )
+        # Encoded short stopwords (e.g. "i" -> pcu69, unquoted "en" -> pcu656e) and
+        # ordinary terms are indexed and scored natively by the SPACE parser.
+        await index.search(
+            cast(AsyncConnection, connection),
+            "scope-a",
+            TopicMemorySearchRequest(query='"i"', analyzed_query="pcu69", candidate_limit=20, mode="fts"),
+        )
         await index.search(
             cast(AsyncConnection, connection),
             "scope-a",
             TopicMemorySearchRequest(
-                query="lease recovery", analyzed_query="lease recovery", candidate_limit=20, mode="fts"
+                query="lease recovery en", analyzed_query="lease recovery pcu656e", candidate_limit=20, mode="fts"
             ),
         )
 
         # One probe from initialize, then two channel statements per search.
         calls = list(connection.execute.await_args_list)
-        assert len(calls) == 5
+        assert len(calls) == 7
         stopword_statements = _compiled_search_statements(calls[1:3])
-        native_statements = _compiled_search_statements(calls[3:5])
+        encoded_short_statements = _compiled_search_statements(calls[3:5])
+        native_statements = _compiled_search_statements(calls[5:7])
 
-        for (stopword_sql, stopword_parameters), (native_sql, native_parameters) in zip(
-            stopword_statements, native_statements, strict=True
+        for (stopword_sql, stopword_parameters), (short_sql, short_parameters), (native_sql, native_parameters) in zip(
+            stopword_statements, encoded_short_statements, native_statements, strict=True
         ):
             # Retrieval widens to whole-term coverage and keeps native scoring as one branch.
             assert " OR " in stopword_sql
-            assert stopword_term in stopword_parameters
+            assert stopword_parameters.count(stopword_term) >= 2
+            # Encoded short stopwords appear in admission coverage, not in a widened OR retrieval branch.
+            assert " OR " not in short_sql
+            assert short_parameters.count(" pcu69 ") == 1
             assert " OR " not in native_sql
             assert stopword_term not in native_parameters
         assert "MATCH (pc_topic_memory_active_topics.searchable_text) AGAINST" in stopword_statements[0][0]

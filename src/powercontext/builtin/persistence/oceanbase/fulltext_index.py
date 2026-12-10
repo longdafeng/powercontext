@@ -22,13 +22,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from powercontext.builtin.artifacts.search import analyze_text
-
 _INDEX_DDL_RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8, 1.6)
 # The registered SPACE parser uses its built-in stoplist, so it drops these words
-# from native scoring even when the caller quoted them. Analyzer terms are encoded
-# to fit its token-size bounds but retain them, so native term counts cannot stand
-# in for Analyzer coverage.
+# from native scoring even when the caller quoted them. Short stopwords reach an
+# index in their pcu-prefixed Analyzer form, which the SPACE parser keeps and scores
+# natively; only the stopwords that remain whole are invisible to MATCH.
 SPACE_STOPWORDS = frozenset([
     "a",
     "about",
@@ -66,10 +64,14 @@ SPACE_STOPWORDS = frozenset([
     "und",
     "www",
 ])
-# Analyzer terms reach an index encoded, so a quoted stopword below the parser's token
-# bound arrives as its pcu-prefixed form rather than as the word itself. Compare against
-# what the Analyzer emits, not against the raw word.
-SPACE_STOPWORD_TERMS = frozenset(analyze_text(" ".join(sorted(SPACE_STOPWORDS))).split())
+
+
+def native_blind_space_terms(terms: tuple[str, ...], /) -> tuple[str, ...]:
+    """Return Analyzer terms the registered SPACE parser drops from native scoring."""
+
+    return tuple(term for term in terms if term in SPACE_STOPWORDS)
+
+
 _INDEX_EXISTS_SQL = text(
     "SELECT COUNT(*) FROM information_schema.statistics "
     "WHERE table_schema = DATABASE() AND table_name = :table_name AND index_name = :index_name"

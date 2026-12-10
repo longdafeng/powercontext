@@ -521,6 +521,8 @@ uv run --locked --extra seekdb python scripts/capture_seekdb_recovery_fixture.py
   --output /absolute/path/to/frozen/seekdb
 ```
 
+采集命令会在系统临时目录下创建临时引擎。如果该目录是容量较小的 tmpfs，请在执行命令前将 `TMPDIR` 设置为具有足够空间的可写磁盘目录。
+
 该目录复现的是原生进程突然消失，并不复现历史 `1.4.0.post1` 的事务阻塞。保持原件不变，
 并使用同一冻结故障库的独立副本对比不同引擎：
 

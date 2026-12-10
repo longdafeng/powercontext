@@ -585,6 +585,7 @@ MaintenanceConnections(SeekDBConfig(path=Path(sys.argv[1]))).run(own, writable=T
         # sharing the OceanBase URL contract and single-host coordination.
         ("POWERCONTEXT_TEST_MIGRATION_STANDALONE_SEEKDB_URL", "seekdb"),
     ],
+    ids=["oceanbase", "standalone_server"],
 )
 def test_real_single_host_coordinator_excludes_other_maintenance_and_survives_commit(
     tmp_path: Path, variable: str, product: str

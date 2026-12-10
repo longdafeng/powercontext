@@ -71,29 +71,39 @@ def engine_digest(module: Any) -> str:
         return hashlib.file_digest(engine, "sha256").hexdigest()
 
 
-def await_native_exit(pid: int) -> None:
-    """Require the killed generation to be gone before the directory is frozen."""
-    descriptor = _open_pidfd(pid)
-    try:
-        with selectors.DefaultSelector() as selector:
-            selector.register(descriptor, selectors.EVENT_READ)
-            if not selector.select(EXIT_TIMEOUT):
-                message = "the killed native process did not exit"
-                raise TimeoutError(message)
-    finally:
-        os.close(descriptor)
+def await_native_exit(descriptor: int) -> None:
+    """Require the bound native generation to be gone before continuing."""
+    with selectors.DefaultSelector() as selector:
+        selector.register(descriptor, selectors.EVENT_READ)
+        if not selector.select(EXIT_TIMEOUT):
+            message = "the native process did not exit"
+            raise TimeoutError(message)
 
 
 def seed(path: Path) -> None:
     """Commit the baseline the fixture gate reads back, then release every client."""
 
+    descriptor: int | None = None
+
     def operation(connection: Any, _identity: BackendIdentity, _guard: Any) -> None:
+        nonlocal descriptor
         if connection is None:
             message = "the writable maintenance run supplied no connection"
             raise RuntimeError(message)
         seed_recovery_sentinels(connection)
+        # Bind the seeded process while the maintenance client still owns it.
+        descriptor = _open_pidfd(int((path / "run/seekdb.pid").read_text().strip()))
 
-    MaintenanceConnections(SeekDBConfig(path=path, database=DATABASE)).run(operation, writable=True)
+    try:
+        MaintenanceConnections(SeekDBConfig(path=path, database=DATABASE)).run(operation, writable=True)
+        if descriptor is None:
+            message = "the seed operation did not identify its native process"
+            raise RuntimeError(message)
+        # Closing the last client does not guarantee that the engine has exited.
+        await_native_exit(descriptor)
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
 
 
 def fault(path: Path, module: Any) -> int:
@@ -101,12 +111,22 @@ def fault(path: Path, module: Any) -> int:
     instance = asyncio.run(profile._open_instance(module, path))
     try:
         pid = int((path / "run/seekdb.pid").read_text().strip())
-    except (OSError, ValueError):
+        # Open the pidfd before sending SIGKILL so a fast exit cannot race pidfd_open.
+        descriptor = _open_pidfd(pid)
+    except BaseException:
         instance.close()
         raise
-    # Never close this instance: the next generation has to recover the abrupt loss.
-    os.kill(pid, signal.SIGKILL)
-    await_native_exit(pid)
+    # After a successful signal, do not close the instance: the next generation
+    # has to recover the abrupt loss.
+    try:
+        try:
+            signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+        except BaseException:
+            instance.close()
+            raise
+        await_native_exit(descriptor)
+    finally:
+        os.close(descriptor)
     return pid
 
 
@@ -149,12 +169,13 @@ def main() -> int:
     parser.add_argument("--keep-scratch", action="store_true", help="Retain the disposable source directory.")
     arguments = parser.parse_args()
     output = arguments.output.resolve()
-    if output.exists():
-        parser.error("--output must be a new directory; every frozen fixture stays immutable")
+    destination = output.parent / f"{output.name}.fixture.json"
+    if output.exists() or destination.exists() or destination.is_symlink():
+        parser.error("--output and its metadata must be new; every frozen fixture stays immutable")
     output.parent.mkdir(parents=True, exist_ok=True)
     metadata = capture(output, keep_scratch=arguments.keep_scratch)
-    destination = output.parent / f"{output.name}.fixture.json"
-    destination.write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    with destination.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps({"fixture": str(output), "metadata": str(destination)}, ensure_ascii=False), flush=True)
     return 0
 

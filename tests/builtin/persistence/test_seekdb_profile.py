@@ -382,7 +382,7 @@ def test_open_instance_rejects_storage_from_another_engine(
     assert opened == []
 
 
-def test_installed_engine_creates_the_native_storage_it_recognizes(tmp_path: Path) -> None:
+def test_installed_engine_creates_the_native_storage_it_recognizes(short_tmp_path: Path) -> None:
     """The installed seekdb 1.4.1 engine writes the local-store format its own gate accepts."""
 
     from importlib.metadata import version as installed_version
@@ -390,9 +390,9 @@ def test_installed_engine_creates_the_native_storage_it_recognizes(tmp_path: Pat
     from packaging.version import Version
 
     pytest.importorskip("pylibseekdb")
-    assert Version(installed_version("pylibseekdb")) >= Version("1.4.1")
+    assert Version(installed_version("pylibseekdb")) >= Version("1.4.1.post2")
 
-    path = tmp_path / "seekdb"
+    path = short_tmp_path / "seekdb"
 
     async def scenario() -> None:
         instance = await seekdb_profile_module._open_instance(seekdb_profile_module._load_binding(), path)

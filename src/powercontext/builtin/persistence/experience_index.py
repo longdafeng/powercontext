@@ -57,6 +57,7 @@ from powercontext.builtin.persistence.atomic_memory_index import oceanbase_fts_c
 from powercontext.builtin.persistence.codec import load_model, stored_bytes
 from powercontext.builtin.persistence.errors import RepositoryNotFoundError
 from powercontext.builtin.persistence.lexical_projection import LEXICAL_ANALYZER_VERSION
+from powercontext.builtin.persistence.oceanbase.fulltext_index import native_blind_space_terms
 from powercontext.builtin.persistence.tables import ARTIFACT_HEADS_TABLE, ARTIFACTS_TABLE, SKILL_PACKAGES_TABLE
 
 # Bump the suffix when Family searchable fields or package evidence rules change.
@@ -353,6 +354,19 @@ async def replace_skill_projection(
     )
 
 
+def _oceanbase_retrieval_predicate(
+    score: str,
+    terms: tuple[str, ...],
+    parameters: dict[str, Any],
+) -> str:
+    blind_terms = native_blind_space_terms(terms)
+    if not blind_terms:
+        return score
+    blind_coverage, blind_values = oceanbase_fts_coverage_sql(blind_terms, prefix="fts_blind_term_")
+    parameters.update(blind_values)
+    return f"({score} > 0 OR ({blind_coverage.replace('searchable_text', 'h.searchable_text')}) >= 1)"
+
+
 async def search_approved_artifact_rows(
     connection: AsyncConnection,
     scope_id: str,
@@ -405,7 +419,8 @@ async def search_approved_artifact_rows(
         parameters["query"] = analyze_fts_query(query)
         source = "pc_artifact_heads AS h"
         score = "MATCH(h.searchable_text) AGAINST (:query)"
-        predicate, direction, metric = score, "DESC", "oceanbase_match"
+        predicate = _oceanbase_retrieval_predicate(score, terms, parameters)
+        direction, metric = "DESC", "oceanbase_match"
         identity = ""
         projection_join = (
             "JOIN pc_artifact_heads AS p ON p.scope_id=:scope_id AND p.family=:family "

@@ -32,11 +32,11 @@ from powercontext.builtin.persistence.migrations.mysql_schema import _without_na
 RESOURCES = Path(__file__).parents[3] / "src" / "powercontext" / "builtin" / "persistence" / "migrations"
 SERVER_RESOURCES = RESOURCES / "server_resources"
 _TABLE_NATIVE_DEFAULTS = re.compile(
-    r"ORGANIZATIONs+INDEX|ROW_FORMATs*=s*DYNAMIC|COMPRESSIONs*=|BLOCK_SIZEs*=s*16384"
-    r"|TABLET_SIZEs*=|PCTFREEs*=|REPLICA_NUMs*=|USE_BLOOM_FILTERs*=|ENABLE_MACRO_BLOCK_BLOOM_FILTERs*=",
+    r"ORGANIZATION\s+INDEX|ROW_FORMAT\s*=\s*DYNAMIC|COMPRESSION\s*=|BLOCK_SIZE\s*=\s*16384"
+    r"|TABLET_SIZE\s*=|PCTFREE\s*=|REPLICA_NUM\s*=|USE_BLOOM_FILTER\s*=|ENABLE_MACRO_BLOCK_BLOOM_FILTER\s*=",
     re.IGNORECASE,
 )
-_INDEX_NATIVE_DEFAULTS = re.compile(r"BLOCK_SIZEs+16384", re.IGNORECASE)
+_INDEX_NATIVE_DEFAULTS = re.compile(r"BLOCK_SIZE\s+16384", re.IGNORECASE)
 
 
 def _statements(payload: Any) -> Iterator[str]:
@@ -82,9 +82,11 @@ def test_portable_ddl_keeps_declared_semantics() -> None:
         " BLOCK_SIZE = 16384 TABLET_SIZE = 134217728 PCTFREE = 0"
     )
 
+    assert _TABLE_NATIVE_DEFAULTS.search(statement) is not None
     portable = _without_native_defaults(statement)
 
     assert "`scope_id` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL" in portable
     assert "PRIMARY KEY (`scope_id`)" in portable
     assert "DEFAULT CHARSET = utf8mb4" in portable
+    assert _TABLE_NATIVE_DEFAULTS.search(portable) is None
     assert "COMPRESSION" not in portable.upper()

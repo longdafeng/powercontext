@@ -667,6 +667,9 @@ uv run --locked --extra seekdb python scripts/capture_seekdb_recovery_fixture.py
   --output /absolute/path/to/frozen/seekdb
 ```
 
+The capture command places its scratch engine under the system temporary directory. If that directory is a small tmpfs,
+set `TMPDIR` to a writable disk-backed directory with sufficient space before running the command.
+
 The captured directory reproduces an abrupt native process loss; it does not reproduce the historical
 `1.4.0.post1` transaction stall. Keep the original immutable, and compare engines on separate copies of the same
 frozen fault fixture:

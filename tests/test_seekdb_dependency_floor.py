@@ -23,7 +23,7 @@ from packaging.requirements import Requirement
 from packaging.version import Version
 
 ROOT = Path(__file__).parents[1]
-ADAPTED_ENGINE = Version("1.4.1")
+ADAPTED_ENGINE = Version("1.4.1.post2")
 
 
 def _declared_requirement() -> Requirement:

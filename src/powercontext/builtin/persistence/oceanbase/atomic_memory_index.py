@@ -60,7 +60,11 @@ from powercontext.builtin.persistence.atomic_memory_index_schema import (
     ATOMIC_MEMORY_PROJECTION_FORMAT,
     atomic_memory_current_table,
 )
-from powercontext.builtin.persistence.oceanbase.fulltext_index import SPACE_STOPWORDS, ensure_fulltext_index
+from powercontext.builtin.persistence.oceanbase.fulltext_index import (
+    SPACE_STOPWORDS,
+    ensure_fulltext_index,
+    native_blind_space_terms,
+)
 from powercontext.builtin.persistence.oceanbase.vector import OceanBaseVector
 from powercontext.builtin.persistence.schema import create_tables
 
@@ -83,21 +87,11 @@ _NATIVE_FTS_PROBE = (
 _NATIVE_FTS_MATCH = "MATCH(searchable_text^1, :fts_query, :fts_options)"
 
 
-def _native_blind_terms(terms: tuple[str, ...], /) -> tuple[str, ...]:
-    """Return the Analyzer terms the registered SPACE parser drops from native scoring.
-
-    A short word reaches an index encoded, and an encoded form is an ordinary token the
-    parser keeps, so only the stopwords that stay whole are invisible to MATCH.
-    """
-
-    return tuple(term for term in terms if term in SPACE_STOPWORDS)
-
-
 def _stopword_retrieval_sql(score: str, terms: tuple[str, ...], parameters: dict[str, object], /) -> str:
     """Retrieve by native scoring, or by whole-term coverage over what scoring cannot see."""
 
     retrieval = f"{score} > 0"
-    blind_terms = _native_blind_terms(terms)
+    blind_terms = native_blind_space_terms(terms)
     if not blind_terms:
         return retrieval
     blind_coverage, blind_parameters = oceanbase_fts_coverage_sql(blind_terms, prefix="fts_blind_term_")

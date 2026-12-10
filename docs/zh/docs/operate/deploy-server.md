@@ -305,7 +305,7 @@ Agent 自己的目标和账号。请求保留工具、`prompt_cache_key`、推�
 
 ## 使用 Docker 运行
 
-镜像内置 `pylibseekdb==1.4.0.post2`，默认使用嵌入式 seekdb。依赖固定为该精确版本，重新构建镜像不会自动选用更新的 seekdb 版本。这一默认值仅适用于 Docker；常规 Python 安装仍默认使用 SQLite。
+镜像按 `uv.lock` 安装 `pylibseekdb` `1.4.1.post2`（满足 `pyproject.toml` 中的 `>=1.4.1.post2,<2` 要求），默认使用嵌入式 seekdb。由于构建使用 `--frozen`，在同一检出上重新构建镜像不会自动选用更新的 seekdb 版本。这一默认值仅适用于 Docker；常规 Python 安装仍默认使用 SQLite。
 
 在仓库根目录构建镜像：
 

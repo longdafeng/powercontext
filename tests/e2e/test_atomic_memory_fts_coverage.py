@@ -277,6 +277,14 @@ def test_fts_coverage_counts_analyzer_terms_omitted_by_space_parser(migration_ba
             async with profile.database.transaction() as connection:
                 hits = (await index.search(connection, "scope", request)).fts
                 assert [hit.artifact_ref.artifact_id for hit in hits] == ["admitted"]
+                # A quoted blind stopword must also retrieve the row by itself.
+                single = replace(request, query=f'"{word}"')
+                assert [
+                    hit.artifact_ref.artifact_id for hit in (await index.search(connection, "scope", single)).fts
+                ] == ["admitted"]
+                single_related = replace(related, query=f'"{word}"')
+                single_complete, _ = await index.enumerate_related_with_heads(connection, "scope", single_related)
+                assert [hit.artifact_ref.artifact_id for hit in single_complete] == ["admitted"]
                 complete, _ = await index.enumerate_related_with_heads(connection, "scope", related)
                 assert [hit.artifact_ref.artifact_id for hit in complete] == ["admitted"]
                 assert not (await index.search(connection, "scope", strict)).fts

@@ -327,7 +327,7 @@ such a window pays for one extra first step; upgrade the gateway together with t
 
 ## Run with Docker
 
-The image includes `pylibseekdb==1.4.0.post2` and defaults to embedded seekdb. The dependency is pinned to this exact version, so rebuilding the image does not automatically pick up a newer seekdb release. This default applies to Docker; a regular Python installation still defaults to SQLite.
+The image installs `pylibseekdb` `1.4.1.post2` from `uv.lock` (matching `pyproject.toml`'s `>=1.4.1.post2,<2` requirement) and defaults to embedded seekdb. Because the build uses `--frozen`, rebuilding the image from the same checkout does not automatically pick up a newer seekdb release. This default applies to Docker; a regular Python installation still defaults to SQLite.
 
 Build the image from the repository root:
 

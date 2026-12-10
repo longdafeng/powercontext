@@ -18,7 +18,7 @@ import asyncio
 import math
 import sqlite3
 from types import SimpleNamespace
-from typing import cast
+from typing import Literal, cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -490,3 +490,50 @@ def test_oceanbase_search_preserves_match_raw_score() -> None:
     assert outcome.hits[0].channel_scores is not None
     assert outcome.hits[0].channel_scores["text"].metric == "oceanbase_match"
     assert outcome.hits[0].channel_scores["text"].raw == 2.0
+
+
+@pytest.mark.parametrize("family", ["experience", "skill"])
+def test_oceanbase_approved_artifact_search_widens_only_blind_space_stopwords(
+    family: Literal["experience", "skill"],
+) -> None:
+    index = OceanBaseExperienceFTSIndex()
+
+    async def run(query: str) -> tuple[str, dict[str, object]]:
+        connection = SimpleNamespace(
+            dialect=SimpleNamespace(name="mysql"),
+            execute=AsyncMock(return_value=SimpleNamespace(mappings=lambda: ())),
+        )
+        await index.search(cast(AsyncConnection, connection), "project", family, query, 8)
+        statement, params = connection.execute.await_args.args
+        return str(statement), dict(params)
+
+    single_sql, single_params = asyncio.run(run('"the"'))
+    assert "MATCH(h.searchable_text) AGAINST (:query) > 0 OR" in single_sql
+    assert ":fts_blind_term_0" in single_sql
+    assert single_params["fts_blind_term_0"] == " the "
+
+    multi_sql, multi_params = asyncio.run(run('"the" "about" "where"'))
+    assert "MATCH(h.searchable_text) AGAINST (:query) > 0 OR" in multi_sql
+    assert {multi_params["fts_blind_term_0"], multi_params["fts_blind_term_1"], multi_params["fts_blind_term_2"]} == {
+        " about ",
+        " the ",
+        " where ",
+    }
+    assert {multi_params["fts_term_0"], multi_params["fts_term_1"], multi_params["fts_term_2"]} == {
+        " about ",
+        " the ",
+        " where ",
+    }
+
+    for native_query in ('"i"', "client en"):
+        native_sql, native_params = asyncio.run(run(native_query))
+        assert ":fts_blind_term_" not in native_sql
+        assert not any(key.startswith("fts_blind_term_") for key in native_params)
+
+
+def test_oceanbase_experience_search_accepts_zero_score_stopword_hit() -> None:
+    row = {**_experience_row("stopword-hit", 0.0, "oceanbase_match"), "projection_admitted": 1}
+    outcome = experience_search_hits([row], '"the"', 8, "project", require_scores=True)
+    assert [hit.artifact_ref.artifact_id for hit in outcome.hits] == ["stopword-hit"]
+    assert outcome.hits[0].channel_scores is not None
+    assert outcome.hits[0].channel_scores["text"].raw == 0.0

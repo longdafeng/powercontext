@@ -59,8 +59,8 @@ from powercontext.builtin.artifacts.topic_memory import (
     TopicMemoryStorageInvariantError,
 )
 from powercontext.builtin.persistence.oceanbase.fulltext_index import (
-    SPACE_STOPWORD_TERMS,
     ensure_fulltext_index,
+    native_blind_space_terms,
 )
 from powercontext.builtin.persistence.oceanbase.vector import OceanBaseVector
 from powercontext.builtin.persistence.tables import (
@@ -189,10 +189,10 @@ class OceanBaseTopicMemoryFTSIndex:
             return TopicMemorySearchChannels()
         # The SPACE parser drops its built-in stopwords from native scoring even when the
         # caller quoted them, so MATCH cannot retrieve a projection whose only shared
-        # evidence is one of them. Whole-term coverage over those terms restores that
-        # retrieval. Admission still counts every Analyzer term, and native scoring still
-        # ranks whatever it can score, so a coverage-only row reports its true zero score.
-        stopword_terms = tuple(term for term in query_terms if term in SPACE_STOPWORD_TERMS)
+        # evidence is one of them. Whole-term coverage over the unencoded stopwords
+        # invisible to MATCH restores that retrieval without widening queries that only
+        # contain pcu-encoded short terms, which SPACE already indexes and scores.
+        stopword_terms = native_blind_space_terms(query_terms)
         topic_score = match(TOPIC_MEMORY_ACTIVE_TOPICS_TABLE.c.searchable_text, against=request.analyzed_query)
         topic_coverage = _coverage_expression(
             TOPIC_MEMORY_ACTIVE_TOPICS_TABLE.c.searchable_text,
