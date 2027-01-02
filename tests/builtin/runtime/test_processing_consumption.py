@@ -420,6 +420,50 @@ def test_leader_keeps_the_catch_up_after_a_peer_makes_partial_progress(tmp_path,
     asyncio.run(scenario())
 
 
+def test_discovery_page_larger_than_the_tracking_limit_completes(tmp_path):
+    """A discovery page that holds more Scopes than the work history must still be admitted.
+
+    The leader tracks the work state of the Scopes it admitted, bounded so that a long-lived node
+    cannot grow without limit. A page larger than that bound evicts the oldest tracked Scopes
+    while the page is processed, so the progress check must not read an evicted entry: the
+    admission has to commit instead of rolling back on every pass.
+    """
+    scopes = tuple(f"scope-{index}" for index in range(1001))
+
+    async def scenario():
+        async with _profile(tmp_path, "large-discovery-page") as profile:
+            intents = ArtifactProcessingIntentRepository()
+            async with profile.database.transaction() as connection:
+                for scope in scopes:
+                    await intents.mark_dirty(connection, scope, BINDING)
+            launcher = _Launcher(profile.database)
+            binding = ArtifactProcessingBinding(
+                BINDING,
+                "memory",
+                launcher,
+                automatic_processing_interval=timedelta(seconds=1),
+                # The catch-up is disabled, so every dirty Scope is a candidate of the page.
+                catchup_interval=None,
+            )
+            async with _supervisor(profile, launcher, binding=binding, discovery_page_size=len(scopes)) as supervisor:
+                rows: tuple[Any, ...] = ()
+                async with asyncio.timeout(120):
+                    while True:
+                        async with profile.database.transaction() as connection:
+                            rows = await intents.scan(connection, BINDING, limit=len(scopes))
+                        if supervisor.family_status["memory"]["degraded"]:
+                            break
+                        if len(rows) == len(scopes) and all(row.requested_generation == 1 for row in rows):
+                            break
+                        await asyncio.sleep(0.05)
+            # A failed discovery pass rolls the admission back and degrades the family.
+            assert supervisor.family_status["memory"]["degraded"] == 0
+            assert len(rows) == len(scopes)
+            assert all(row.requested_generation == 1 for row in rows)
+
+    asyncio.run(scenario())
+
+
 class _ClosableQueue(InMemoryArtifactProcessingQueue):
     def __init__(self) -> None:
         super().__init__()

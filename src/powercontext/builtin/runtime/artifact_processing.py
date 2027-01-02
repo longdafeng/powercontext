@@ -1781,6 +1781,9 @@ class ArtifactProcessingSupervisor:
         but the source cursor moved. That is progress the catch-up must keep serving, or the
         later windows of a backlog wait for the full normal interval.
         """
+        # The verdict of this pass is kept here, so a Scope that the bounded history already
+        # evicted cannot break the progress check below.
+        unfinished_candidates: dict[str, bool] = {}
         for scope in candidates:
             clean = clean_generations[scope]
             cursor = cursor_generations.get(scope, 0)
@@ -1789,6 +1792,7 @@ class ArtifactProcessingSupervisor:
             unfinished = (
                 previous is not None and previous.clean_generation == clean and previous.cursor_generation == cursor
             )
+            unfinished_candidates[scope] = unfinished
             if scope not in state.admitted_work and len(state.admitted_work) >= _ADMITTED_WORK_LIMIT:
                 state.admitted_work.pop(next(iter(state.admitted_work)), None)
             # The most recently admitted Scope is kept last, so the bound drops the oldest one.
@@ -1796,7 +1800,7 @@ class ArtifactProcessingSupervisor:
             state.admitted_work[scope] = _AdmittedWork(
                 clean_generation=clean, cursor_generation=cursor, unfinished=unfinished
             )
-        if any(state.admitted_work[scope].unfinished for scope in candidates):
+        if any(unfinished_candidates[scope] for scope in candidates):
             # The catch-up would only re-schedule a Scope that made no progress.
             state.catchup_active = False
 
